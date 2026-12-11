@@ -5,6 +5,7 @@
 #
 
 import re
+import string
 
 import common
 
@@ -19,6 +20,40 @@ SKIP_RE = re.compile(
 MODEL_RE = re.compile(r'^require\s+model\s*=\s*(\S+)$')
 FIRMWARE_RE = re.compile(r'^require\s+firmware(?:\.(.+?))?\s*=\s*(\S+)$')
 MODEM_RE = re.compile(r'^RADIO/modem\.bin(?:_(.+))?$')
+# Samsung CP version layout: <model><region><type><revision><build>.
+MODEM_VERSION_SUFFIX = r'[0-9A-Z]{2}[SU][0-9A-Z]{5}'
+MODEM_VERSION_RE = re.compile(rf'([A-Z][0-9]{{3}}[A-Z0-9]){MODEM_VERSION_SUFFIX}'.encode())
+MODEM_REVISIONS = string.digits + string.ascii_uppercase
+MODEM_REVISION_INDEX = 8
+
+
+def ParseModemVersion(data, short_model):
+    model_bytes = short_model.encode()
+    versions = {
+        match.group()
+        for match in MODEM_VERSION_RE.finditer(data)
+        if match.group(1) == model_bytes
+    }
+
+    return versions.pop().decode() if len(versions) == 1 else None
+
+
+def ModemFlashProbe(short_model, version):
+    pattern = short_model + MODEM_VERSION_SUFFIX
+    probe = (
+        'set -o pipefail || exit 1; '
+        f"versions=$(dd if={RADIO} bs=1M | strings -n 13 | grep -oE '{pattern}') || exit 1; "
+    )
+    revision = version[MODEM_REVISION_INDEX]
+    newer_revisions = MODEM_REVISIONS[MODEM_REVISIONS.index(revision) + 1:]
+    if newer_revisions:
+        probe += (
+            'for installed in $versions; do case $installed in '
+            f'????????[{newer_revisions}]????) echo Keeping newer modem $installed; '
+            'exit 1;; esac; done; '
+        )
+
+    return probe + 'exit 0'
 
 
 def SplitAlternatives(value):
@@ -147,12 +182,29 @@ def AppendModemImage(info, model, skips, guarded, depth=0):
     if firmwares:
         conds.append(BootloaderMismatch(firmwares))
 
-    AppendGuarded(
-        info,
-        conds,
-        lambda depth: AddImage(info, basename, RADIO, 'RADIO', depth),
-        depth,
-    )
+    def body(depth):
+        if model is None:
+            AddImage(info, basename, RADIO, 'RADIO', depth)
+            return
+
+        short_model = model.split('-', 1)[-1]
+        version = ParseModemVersion(info.input_zip.read(f'RADIO/{basename}'), short_model)
+        if version is None:
+            Emit(info, depth, 'ui_print("Keeping installed modem: unknown package version.");')
+            return
+
+        probe = ModemFlashProbe(short_model, version)
+        Emit(info, depth, f'if run_program("/system/bin/sh", "-c", "{probe}") == "0" then')
+        AddImage(info, basename, RADIO, 'RADIO', depth + 1)
+        Emit(info, depth, 'else')
+        Emit(
+            info,
+            depth + 1,
+            f'ui_print("Keeping installed modem: newer than {version} or version check failed.");',
+        )
+        Emit(info, depth, 'endif;')
+
+    AppendGuarded(info, conds, body, depth)
 
 
 def OTA_Assertions(info, input_zip):
