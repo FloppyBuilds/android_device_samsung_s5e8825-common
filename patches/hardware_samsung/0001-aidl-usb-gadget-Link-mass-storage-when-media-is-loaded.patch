@@ -1,0 +1,35 @@
+From 45ba4d50b007eb91a92cfea23fddc3fb36e4b507 Mon Sep 17 00:00:00 2001
+From: Flopster101 <nahuelgomez329@gmail.com>
+Date: Fri, 11 Dec 2026 21:38:30 -0300
+Subject: [PATCH] aidl: usb: gadget: Link mass storage when media is loaded
+
+An empty mass-storage LUN still appears as a drive on the host.
+
+Signed-off-by: Flopster101 <nahuelgomez329@gmail.com>
+---
+ aidl/usb/gadget/UsbGadget.cpp | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/aidl/usb/gadget/UsbGadget.cpp b/aidl/usb/gadget/UsbGadget.cpp
+index a7e1336..213736e 100644
+--- a/aidl/usb/gadget/UsbGadget.cpp
++++ b/aidl/usb/gadget/UsbGadget.cpp
+@@ -270,6 +270,18 @@ Status UsbGadget::setupFunctions(long functions, const shared_ptr<IUsbGadgetCall
+         }
+     }
+ 
++    std::string backingFile;
++    if ((functions == GadgetFunction::ADB || (functions & GadgetFunction::MTP) != 0) &&
++        ReadFileToString(FUNCTIONS_PATH "mass_storage.0/lun.0/file", &backingFile) &&
++        !Trim(backingFile).empty()) {
++        if (linkFunction("mass_storage.0", i) == 0) {
++            ALOGI("Linked mass_storage.0");
++            i++;
++        } else {
++            ALOGW("Continuing without mass_storage.0 after link failure");
++        }
++    }
++
+     std::string ssMonFunction;
+     if ((functions & GadgetFunction::MTP) != 0) {
+         ssMonFunction = "ss_mon.mtp";
