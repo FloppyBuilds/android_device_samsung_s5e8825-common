@@ -35,6 +35,9 @@ on early-boot
     mkdir /config/usb_gadget/g1/functions/ss_mon.mtp
     mkdir /config/usb_gadget/g1/functions/ss_mon.ptp
 
+    # mass_storage function
+    mkdir /config/usb_gadget/g1/functions/mass_storage.0
+
     # mtp function
     mkdir /config/usb_gadget/g1/functions/mtp.gs0
 
@@ -99,6 +102,9 @@ on early-boot
     chown system system /config/usb_gadget/g1/functions/ffs.adb
     chown system system /config/usb_gadget/g1/functions/ffs.mtp
     chown system system /config/usb_gadget/g1/functions/ffs.ptp
+    chown system system /config/usb_gadget/g1/functions/mass_storage.0
+    chown system system /config/usb_gadget/g1/functions/mass_storage.0/lun.0/file
+    chmod 0660 /config/usb_gadget/g1/functions/mass_storage.0/lun.0/file
     chown system system /config/usb_gadget/g1/functions/midi.gs5
     chown system system /config/usb_gadget/g1/functions/midi.gs5/buflen
     chown system system /config/usb_gadget/g1/functions/midi.gs5/id
